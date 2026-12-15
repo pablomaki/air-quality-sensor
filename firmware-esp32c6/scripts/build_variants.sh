@@ -5,8 +5,8 @@
 #   factory.bin  merged image for the first USB flash, at offset 0x0
 #   app.bin      signed application image
 #   <variant>-<version>.ota and .json
-#                Matter OTA image and its manifest, both copied into the Matter
-#                server's OTA provider directory to offer the update
+#                Matter OTA image and its manifest, published to the Matter
+#                server with docker/aqs_publish_update.sh
 #
 # Builds run one at a time and pinned to a few cores on purpose: the Matter GN
 # step spawns a nested ninja that does not inherit the outer -j. Unpinned this

@@ -1,14 +1,15 @@
-"""Check for and install firmware updates on the sensors over Matter OTA.
+"""Publish firmware images and install them on the sensors over Matter OTA.
 
-The Matter server acts as the OTA provider. It offers the images described by
-the manifests in its --ota-provider-dir, matched to a sensor by vendor and
-product ID, so each variant only ever sees its own images. The image travels
-over Thread, which for a full image takes several minutes.
+The Matter server acts as the OTA provider. Images are uploaded to it and
+matched to a sensor by vendor and product ID, so each variant only ever sees its
+own images. The server has to run with --enable-test-net-dcl, since it does not
+serve uploaded images otherwise. The image travels over Thread, which for a full
+image takes several minutes.
 
-The server reports an update as finished whenever the sensor goes back to idle,
-which it also does after an abandoned transfer, and an image that never gets
-back online is rolled back by the sensor itself. So an update only counts once
-the sensor reports the new version, and this waits for that.
+The server answers an update request once the sensor has been offered the image,
+not once it is installed, and an image that never gets back online is rolled
+back by the sensor itself. So an update only counts once the sensor reports the
+new version, and this waits for that.
 """
 
 import argparse
@@ -26,6 +27,21 @@ MATTER_SERVER_URL = os.getenv("MATTER_SERVER_URL", "ws://localhost:5580/ws")
 SOFTWARE_VERSION_PATH = "0/40/9"
 SOFTWARE_VERSION_STRING_PATH = "0/40/10"
 
+# OTA Software Update Requestor cluster (0x002A) attributes
+UPDATE_STATE_PATH = "0/42/2"
+UPDATE_PROGRESS_PATH = "0/42/3"
+
+UPDATE_STATE_NAMES = {
+    1: "idle",
+    2: "querying",
+    3: "delayed on query",
+    4: "downloading",
+    5: "applying",
+    6: "delayed on apply",
+    7: "rolling back",
+    8: "waiting for consent",
+}
+
 POLL_INTERVAL_S = 15
 
 
@@ -40,9 +56,14 @@ def parse_args():
     check.add_argument("node_id", type=int, help="Node id to check")
     check.set_defaults(version=None)
 
+    publish = commands.add_parser("publish", help="Upload an OTA image to the Matter server")
+    publish.add_argument("image", type=argparse.FileType("rb"), help="Matter .ota image, - for standard input")
+
     update = commands.add_parser("update", help="Install an update on a node and confirm it took")
     update.add_argument("node_id", type=int, help="Node id to update")
-    update.add_argument("version", nargs="?", help="Software version to install, the offered one if omitted")
+    update.add_argument(
+        "version", nargs="?", type=int, help="Software version number to install, the offered one if omitted"
+    )
     update.add_argument(
         "--wait-available",
         type=int,
@@ -53,10 +74,10 @@ def parse_args():
     update.add_argument(
         "--verify-timeout",
         type=int,
-        default=900,
+        default=1800,
         metavar="S",
-        help="How long to wait for the node to report the new version afterwards; "
-        "covers the reboot and the 10 minute rollback window (default 900)",
+        help="How long to wait for the node to report the new version; covers the "
+        "transfer, the reboot and the 10 minute rollback window (default 1800)",
     )
 
     return parser.parse_args()
@@ -80,17 +101,34 @@ def running_version(node):
     return attributes.get(SOFTWARE_VERSION_PATH), attributes.get(SOFTWARE_VERSION_STRING_PATH)
 
 
-def is_target(node, target):
-    """Whether a node runs the target version, given as a number or a version string."""
-    number, string = running_version(node)
-    return number == target if isinstance(target, int) else string == target
+def update_status(node):
+    """Describe how far a node reports to be with an update."""
+    attributes = node.get("attributes", {})
+    if not node.get("available"):
+        return "unreachable"
+    state = attributes.get(UPDATE_STATE_PATH)
+    progress = attributes.get(UPDATE_PROGRESS_PATH)
+    name = UPDATE_STATE_NAMES.get(state, "unknown")
+    return name if progress is None else f"{name} {progress} %"
+
+
+async def publish(session, ws, url, image):
+    """Upload an OTA image to the Matter server and return the version it holds."""
+    ticket = await request(ws, "initiate_ota_upload")
+    upload_url = f"{url.removesuffix('/ws').replace('ws', 'http', 1)}/ota-upload/{ticket['upload_id']}"
+    async with session.post(
+        upload_url, data=image, headers={"Content-Type": "application/octet-stream"}
+    ) as response:
+        if response.status != 200:
+            raise RuntimeError(f"Upload failed with HTTP {response.status}: {await response.text()}")
+        return await response.json()
 
 
 async def wait_available(ws, node_id, timeout_s):
     """Wait until the server can reach the node, returning its latest state.
 
-    After a server restart the node needs a moment to be set up again, and an
-    update cannot be announced to a node the server cannot reach.
+    An update cannot be offered to a node the server cannot reach, which after a
+    server restart takes a moment.
     """
     deadline = time.monotonic() + timeout_s
     while True:
@@ -106,10 +144,15 @@ async def wait_available(ws, node_id, timeout_s):
 async def wait_for_version(ws, node_id, target, timeout_s):
     """Wait until the node reports the target version, returning whether it did."""
     deadline = time.monotonic() + timeout_s
+    shown = None
     while time.monotonic() < deadline:
         node = await request(ws, "get_node", {"node_id": node_id})
-        if node.get("available") and is_target(node, target):
+        if node.get("available") and running_version(node)[0] == target:
             return True
+        status = update_status(node)
+        if status != shown:
+            print(f"Node {node_id}: {status}")
+            shown = status
         await asyncio.sleep(POLL_INTERVAL_S)
     return False
 
@@ -117,11 +160,19 @@ async def wait_for_version(ws, node_id, target, timeout_s):
 async def run(args):
     """Connect to the Matter server and carry out the requested subcommand.
 
-    Returns the process exit code: 0 when up to date or updated, 1 otherwise.
+    Returns the process exit code: 0 when published, up to date or updated, 1 otherwise.
     """
     async with aiohttp.ClientSession() as session:
         async with session.ws_connect(args.url, heartbeat=30) as ws:
             await ws.receive_json()
+
+            if args.command == "publish":
+                stored = await publish(session, ws, args.url, args.image.read())
+                print(
+                    f"Published version {stored['software_version_string']} ({stored['software_version']}) "
+                    f"for product ID {stored['pid']:#x}."
+                )
+                return 0
 
             if args.command == "update":
                 node = await wait_available(ws, args.node_id, args.wait_available)
@@ -131,8 +182,6 @@ async def run(args):
             print(f"Node {args.node_id}: running version {current_string} ({current}).")
 
             if args.version is None:
-                # The server offers the highest local image without comparing it to
-                # the running version, so the comparison is made here.
                 offered = await request(ws, "check_node_update", {"node_id": args.node_id})
                 if offered is None or (current is not None and offered["software_version"] <= current):
                     print("Up to date.")
@@ -148,15 +197,14 @@ async def run(args):
                 # An explicit version the server does not hold for this node's
                 # vendor and product ID fails in update_node, which is wanted: it
                 # catches an image published for a different variant.
-                target = int(args.version) if args.version.isdigit() else args.version
-                if is_target(node, target):
+                target = args.version
+                if current == target:
                     print("Already running that version.")
                     return 0
 
-            print("Installing, this takes several minutes over Thread...")
             await request(ws, "update_node", {"node_id": args.node_id, "software_version": target})
 
-            print("Transfer finished, waiting for the node to report the new version...")
+            print("Update offered, installing takes several minutes over Thread...")
             if await wait_for_version(ws, args.node_id, target, args.verify_timeout):
                 print(f"Node {args.node_id} updated to {target}.")
                 return 0

@@ -1,8 +1,8 @@
-"""Write the python-matter-server OTA manifest for one built variant.
+"""Write the OTA manifest for one built variant.
 
-The Matter server's OTA provider picks up every *.json in its --ota-provider-dir
-and serves the image its otaUrl names. A file:// URL is resolved relative to
-that directory, so the manifest and the image are copied there side by side.
+The Matter server reads all it needs from the image itself. The manifest names
+the image, its version and its checksum for docker/aqs_publish_update.sh, which
+checks them before uploading the image.
 """
 
 import argparse
