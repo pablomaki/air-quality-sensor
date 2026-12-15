@@ -1,8 +1,9 @@
 """Bridge Matter sensor attributes to Prometheus and MQTT.
 
-Connects to a python-matter-server instance over its WebSocket API, subscribes
-to attribute updates for the commissioned Air Quality Sensor nodes and mirrors
-every reported measurement into a Prometheus gauge and an MQTT topic.
+Connects to a Matter server over its WebSocket API, subscribes to attribute
+updates for the commissioned Air Quality Sensor nodes and mirrors every reported
+measurement into a Prometheus gauge and an MQTT topic. Other devices on the same
+server are ignored.
 
 The bridge is a passive listener: it never polls the devices. Matter pushes
 attribute reports on its own subscription, so the freshness of a value is
@@ -33,6 +34,7 @@ MATTER_SERVER_URL = os.getenv("MATTER_SERVER_URL", "ws://localhost:5580/ws")
 
 # Optional "<node_id>:<name>,<node_id>:<name>" override. Nodes left out are
 # named from their Matter NodeLabel, falling back to ProductName then node_<id>.
+# Listed nodes are always tracked, whatever their ProductName.
 NODE_NAMES = os.getenv("NODE_NAMES", "")
 
 BROKER = os.getenv("BROKER", "")
@@ -48,6 +50,10 @@ LABELS = ["sensor", "node_id"]
 BASIC_INFORMATION_CLUSTER = 40
 PRODUCT_NAME_ATTRIBUTE = 3
 NODE_LABEL_ATTRIBUTE = 5
+
+# Common to the ProductName of every variant. Product IDs cannot tell the sensors
+# apart from other devices: the nRF firmware uses the shared test ID 0x8000.
+SENSOR_PRODUCT_PREFIX = "Air Quality Sensor"
 
 AIR_QUALITY_NAMES = {
     0: "UNKNOWN",
@@ -151,7 +157,7 @@ def setup_mqtt_client():
 
 
 class MatterBridge:
-    """Mirrors attribute reports from a python-matter-server into Prometheus and MQTT."""
+    """Mirrors attribute reports from a Matter server into Prometheus and MQTT."""
 
     def __init__(self, mqtt_client):
         self._mqtt = mqtt_client
@@ -209,16 +215,19 @@ class MatterBridge:
 
         if event == "attribute_updated":
             node_id, path, value = data
-            self._update_attribute(int(node_id), path, value)
+            if int(node_id) in self._names:
+                self._update_attribute(int(node_id), path, value)
         elif event in ("node_added", "node_updated"):
             self._seed_node(data)
-        elif event == "node_removed":
+        elif event == "node_removed" and int(data) in self._names:
             self._forget_node(int(data))
 
     def _seed_node(self, node):
-        """Adopt a node's current attribute snapshot and reachability."""
+        """Adopt a sensor's current attribute snapshot and reachability."""
         node_id = int(node["node_id"])
         attributes = node.get("attributes", {})
+        if node_id not in self._names and not self._is_sensor(node_id, attributes):
+            return
         self._names[node_id] = self._resolve_name(node_id, attributes)
         tprint(f"Tracking node {node_id} as {self._names[node_id]!r}")
 
@@ -235,6 +244,11 @@ class MatterBridge:
         self._clear(LAST_UPDATE, labels)
         self._names.pop(node_id, None)
         tprint(f"Node {node_id} removed from the fabric.")
+
+    def _is_sensor(self, node_id, attributes):
+        """Tell an air quality sensor from the other devices on the Matter server."""
+        product = attributes.get(f"0/{BASIC_INFORMATION_CLUSTER}/{PRODUCT_NAME_ATTRIBUTE}")
+        return node_id in self._overrides or str(product).startswith(SENSOR_PRODUCT_PREFIX)
 
     def _resolve_name(self, node_id, attributes):
         """Pick the metric label for a node from the override or its own labels."""
