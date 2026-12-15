@@ -5,41 +5,52 @@ forwards their measurements to Prometheus and MQTT.
 
 ## Files
 
-- **docker-compose.yml**: Defines the Matter server and the bridge service.
+- **docker-compose.yml**: Defines the bridge service.
 - **Dockerfile**: Builds the image for the scripts in [scripts/](../scripts/).
 - **aqs_publish_update.sh**: Publishes a firmware update and installs it on
   sensors over Matter OTA, see [Firmware updates](#firmware-updates).
 
-## Services
+## Matter server
 
-- **matter-server**: Upstream
-  [python-matter-server](https://github.com/home-assistant-libs/python-matter-server).
-  It owns the Matter fabric, holds the subscriptions to the sensors and exposes
-  them on a WebSocket API at port 5580. Its fabric credentials live in
-  `./matter-server-data`, so back that directory up - losing it means
-  re-commissioning every sensor.
-- **aqs_matter_client**: The bridge, serving Prometheus metrics on port 8000.
+The bridge reads the sensors through a Matter server, which owns the Matter
+fabric and is shared by every Matter device and client in the home, so it is not
+part of this repository. Use an
+[Open Home Foundation Matter Server](https://github.com/matter-js/matterjs-server),
+for example the one Home Assistant uses, and point `MATTER_SERVER_URL` at it.
 
-Both run with `network_mode: host`, which is required: Matter needs IPv6 and
-mDNS on the LAN to reach the sensors through the Thread border router, and
-neither survives Docker's default bridge network. See the
-[scripts README](../scripts/README.md) for the IPv6 route configuration the host
-itself needs.
+The server needs:
 
-Unlike the old BLE setup there is one bridge container for all sensors, not one
-per sensor - they share a single Matter fabric, and metrics are told apart by
-the `sensor` label.
+- **`--enable-test-net-dcl`** (`ENABLE_TEST_NET_DCL=true`). The sensors use
+  Matter test certificates, which it rejects otherwise. Firmware updates depend
+  on it too.
+- **Its WebSocket port, 5580 by default, reachable from this host.** The API has
+  no authentication, so keep it inside the LAN.
+- **IPv6 and mDNS access to the Thread network**, see the server's
+  [OS requirements](https://github.com/matter-js/matterjs-server/blob/main/docs/os_requirements.md).
+
+Back up the server's data directory: losing it means pairing every sensor again.
+
+## Bridge
+
+One `aqs_matter_client` container serves all sensors, with Prometheus metrics on
+port 8000 told apart by the `sensor` label. Other devices on the Matter server
+are ignored, see
+[Which devices are tracked](../scripts/README.md#which-devices-are-tracked).
+
+It runs with `network_mode: host`, so `localhost` in `MATTER_SERVER_URL` and
+`BROKER` means this host.
 
 ## Usage
 
 Review the environment variables in `docker-compose.yml`, in particular
-`NODE_NAMES` and the MQTT broker settings, then start both services:
+`MATTER_SERVER_URL`, `NODE_NAMES` and the MQTT broker settings, then start the
+bridge:
 
 ```bash
 docker compose up -d --build
 ```
 
-Commission the sensors into the fabric before expecting any metrics; the
+Pair the sensors with the Matter server before expecting any metrics; the
 [scripts README](../scripts/README.md) covers that. To check that the bridge
 works, follow its logs:
 
@@ -55,19 +66,18 @@ curl -s http://localhost:8000/metrics | grep aqs_
 
 ## Firmware updates
 
-The Matter server doubles as the OTA provider for the ESP32-C6 sensors. Its
-`--ota-provider-dir` is `./matter-server-data/updates`, which it only reads at
-startup. `aqs_publish_update.sh` does the whole round in one go: it fetches a
-variant's image and manifest from the build machine, checks the manifest
-against the image, replaces older images of that variant, restarts the server,
-and then updates the given nodes one at a time:
+The Matter server doubles as the OTA provider for the ESP32-C6 sensors.
+`aqs_publish_update.sh` does the whole round in one go: it fetches a variant's
+image and manifest from the build machine, checks the manifest against the image,
+uploads the image to the server through the bridge container, and then updates
+the given nodes one at a time:
 
 ```bash
-./aqs_publish_update.sh paavo@pc:Projects/air-quality-sensor/firmware-esp32c6/bin/aqs_001/aqs_001-1.2.0 3 4
+./aqs_publish_update.sh paavo@pc:Projects/air-quality-sensor/firmware-esp32c6/bin/aqs_001/aqs_001-1.2.0 10 12
 ```
 
 The source is the image path without its extension; the `.ota` and `.json` from
-`firmware-esp32c6/bin/<variant>/` are both copied. A node only counts as updated
+`firmware-esp32c6/bin/<variant>/` are both needed. A node only counts as updated
 once it reports the new version, which can take a few minutes after the
 transfer, and the script stops at the first node that does not get there, so a
 bad image never reaches the next sensor. `-s MINUTES` waits between nodes, to
@@ -77,6 +87,10 @@ watch one sensor before updating the next. Look up node ids with:
 docker exec -it aqs_matter_client python aqs_matter_nodes.py list
 ```
 
-A transfer over Thread takes around seven minutes per sensor. The server's OTA
-provider only runs while it pushes an update, so sensors never fetch an image
-on their own, and publishing without node ids just stages it.
+A transfer over Thread takes around seven minutes per sensor. Publishing without
+node ids just stages the image: the server only offers it to a sensor once an
+update of that sensor is requested, here or in another client such as Home
+Assistant.
+
+If an update fails, the server still offers that image when the sensor asks for
+one during the next 24 hours, so a sensor that rolled back may try it again.

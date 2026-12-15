@@ -15,7 +15,7 @@ This repository contains the firmware, hardware design, and scripts for an indoo
 - **Electronic paper display**: Support for an Electronic paper display for displaying the measured values.
 - **Wireless Communication**: Matter over Thread, so the sensor works with any Matter controller (Apple Home, Google Home, Home Assistant). Bluetooth Low Energy is used only for commissioning.
 - **Battery powered**: Battery life sensor and measurement/advertisement frequency dependent, but the default configurations aim for 1+ month up time.
-- **Dockerized data receiver**: Joins the sensor's Matter fabric as a second administrator, alongside the smart home controller, and republishes the measurements to Prometheus and to an MQTT server ([MQTTThing](https://github.com/arachnetech/homebridge-mqttthing)).
+- **Dockerized data receiver**: Reads the sensors through a Matter server, alongside the smart home controller, and republishes the measurements to Prometheus and to an MQTT server ([MQTTThing](https://github.com/arachnetech/homebridge-mqttthing)).
 
 ![Air Quality Sensor](images/pcb.jpg)
 

@@ -11,7 +11,7 @@ The nRF52840 firmware in `../firmware` stays as it is.
 | Location | `firmware-esp32c6/` next to `firmware/`; portable code copied for now |
 | Stack | ESP-IDF v6.0.2 + pinned esp-matter release, built natively with `idf.py` |
 | Transport | Matter over Thread (MTD, Wi-Fi disabled), HomePod as border router |
-| OTA provider | python-matter-server on the RPi (`--ota-provider-dir`) |
+| OTA provider | External Matter server, images uploaded over its API; python-matter-server on the RPi during the port |
 | OTA images | ECDSA-signed apps without secure boot, so no eFuses are burned; key kept outside the repo |
 | Rollback | `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`, image confirmed once Matter is up |
 | Product IDs | Test VID 0xFFF1, one PID per variant: aqs_001..004 = 0x8001..0x8004 |

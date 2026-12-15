@@ -1,48 +1,19 @@
 services:
-  # Owns the Matter fabric: commissions nodes, keeps CASE sessions and
-  # attribute subscriptions alive, and exposes them over a WebSocket API.
-  # Host networking is mandatory - Matter needs IPv6 and mDNS on the LAN to
-  # reach the sensors through the Thread border router.
-  matter-server:
-    image: ghcr.io/home-assistant-libs/python-matter-server:stable
-    container_name: matter-server
-    restart: unless-stopped
-    network_mode: host
-    security_opt:
-      - apparmor=unconfined
-    volumes:
-      - ./matter-server-data:/data
-      # Mandatory. The Matter SDK resolves and advertises mDNS through the
-      # host's Avahi daemon over D-Bus, so without this nothing can be
-      # discovered and commissioning fails. BlueZ is reached the same way when
-      # commissioning a factory-fresh sensor over Bluetooth.
-      - /run/dbus:/run/dbus:ro
-    # --ota-provider-dir makes the server the sensors' OTA provider: the images
-    # and manifests copied to ./matter-server-data/updates are offered to the
-    # matching variant, see scripts/aqs_matter_update.py.
-    command: --storage-path /data --paa-root-cert-dir /data/credentials --ota-provider-dir /data/updates
-    # Append to the command above to enable BLE commissioning: --bluetooth-adapter 0
-    logging:
-      options:
-        max-size: "10m"
-        max-file: "3"
-
-  # One bridge serves every sensor on the fabric - they all live behind the
-  # same Matter server - so unlike the old BLE client there is no container
-  # per sensor. Sensors are told apart by the "sensor" metric label.
+  # Reads every sensor paired with the Matter server, which runs separately, see
+  # README.md. Sensors are told apart by the "sensor" metric label.
   aqs_matter_client:
     image: aqs_matter_client:latest
     container_name: aqs_matter_client
     restart: always
     network_mode: host
     build: .
-    depends_on:
-      - matter-server
     environment:
-      - MATTER_SERVER_URL=ws://localhost:5580/ws
+      # Use an IP address for another host, .local names do not resolve in the container.
+      - MATTER_SERVER_URL=ws://192.168.0.74:5580/ws
       # Optional. Without it each sensor is named from its Matter NodeLabel,
-      # falling back to ProductName, then node_<id>.
-      - NODE_NAMES=1:air_quality_sensor_001,2:air_quality_sensor_002
+      # falling back to ProductName, then node_<id>. Sensors of the same variant
+      # share a ProductName, so name them here to tell them apart.
+      - NODE_NAMES=10:air_quality_sensor_001,12:air_quality_sensor_002
       - BROKER=192.168.0.1                           # MQTT broker, leave empty to disable MQTT
       - PORT=1883                                    # MQTT broker port
       - USERNAME=admin                               # MQTT username
