@@ -1,9 +1,9 @@
-"""Bridge Matter sensor attributes to Prometheus and MQTT.
+"""Bridge Matter sensor attributes to Prometheus.
 
 Connects to a Matter server over its WebSocket API, subscribes to attribute
 updates for the commissioned Air Quality Sensor nodes and mirrors every reported
-measurement into a Prometheus gauge and an MQTT topic. Other devices on the same
-server are ignored.
+measurement into a Prometheus gauge. Other devices on the same server are
+ignored.
 
 The bridge is a passive listener: it never polls the devices. Matter pushes
 attribute reports on its own subscription, so the freshness of a value is
@@ -20,7 +20,6 @@ from datetime import datetime
 from typing import Callable, Optional
 
 import aiohttp
-import paho.mqtt.client as mqtt
 from prometheus_client import Gauge, start_http_server
 
 
@@ -36,11 +35,6 @@ MATTER_SERVER_URL = os.getenv("MATTER_SERVER_URL", "ws://localhost:5580/ws")
 # named from their Matter NodeLabel, falling back to ProductName then node_<id>.
 # Listed nodes are always tracked, whatever their ProductName.
 NODE_NAMES = os.getenv("NODE_NAMES", "")
-
-BROKER = os.getenv("BROKER", "")
-PORT = int(os.getenv("PORT", "1883"))
-USERNAME = os.getenv("USERNAME", "")
-PASSWORD = os.getenv("PASSWORD", "")
 
 PROMETHEUS_PORT = int(os.getenv("PROMETHEUS_PORT", "8000"))
 
@@ -73,11 +67,11 @@ def air_quality_name(value):
 
 @dataclass(frozen=True)
 class Measurement:
-    """A Matter attribute mirrored to one Prometheus gauge and MQTT topic.
+    """A Matter attribute mirrored to one Prometheus gauge.
 
     scale converts the cluster's raw integer representation to the unit named
-    by the gauge. to_text, when set, produces the human readable payload
-    published to MQTT in place of the numeric value.
+    by the gauge. to_text, when set, produces the human readable value logged in
+    place of the numeric one.
     """
 
     name: str
@@ -141,26 +135,10 @@ def parse_node_names(spec):
     return names
 
 
-def setup_mqtt_client():
-    """Create and start an MQTT client, or None when no broker is configured."""
-    if not BROKER:
-        tprint("No MQTT broker configured, publishing to Prometheus only.")
-        return None
-
-    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
-    if USERNAME:
-        client.username_pw_set(USERNAME, PASSWORD)
-    client.on_connect = lambda c, u, f, rc, p: tprint(f"MQTT connect result: {rc}")
-    client.connect_async(BROKER, PORT, 60)
-    client.loop_start()
-    return client
-
-
 class MatterBridge:
-    """Mirrors attribute reports from a Matter server into Prometheus and MQTT."""
+    """Mirrors attribute reports from a Matter server into Prometheus."""
 
-    def __init__(self, mqtt_client):
-        self._mqtt = mqtt_client
+    def __init__(self):
         self._overrides = parse_node_names(NODE_NAMES)
         self._names = {}
 
@@ -265,7 +243,7 @@ class MatterBridge:
         return (self._names.get(node_id, f"node_{node_id}"), str(node_id))
 
     def _update_attribute(self, node_id, path, value, announce=True):
-        """Apply one attribute report to its gauge and MQTT topic."""
+        """Apply one attribute report to its gauge."""
         try:
             _, cluster_id, attribute_id = (int(part) for part in path.split("/"))
         except ValueError:
@@ -289,19 +267,9 @@ class MatterBridge:
         measurement.gauge.labels(*labels).set(scaled)
         LAST_UPDATE.labels(*labels).set(time.time())
 
-        payload = measurement.to_text(scaled) if measurement.to_text else round(scaled, 2)
         if announce:
-            tprint(f"{labels[0]} {measurement.name}: {payload}")
-        self._publish(f"{labels[0]}/{measurement.name}", payload)
-
-    def _publish(self, topic, payload):
-        """Publish one value to MQTT when a broker is configured."""
-        if self._mqtt is None:
-            return
-        try:
-            self._mqtt.publish(topic, payload)
-        except Exception as e:
-            tprint(f"Publishing to {topic} failed: {e}")
+            text = measurement.to_text(scaled) if measurement.to_text else round(scaled, 2)
+            tprint(f"{labels[0]} {measurement.name}: {text}")
 
     @staticmethod
     def _clear(gauge, labels):
@@ -316,7 +284,7 @@ async def main():
     """Start the metrics endpoint and run the bridge until interrupted."""
     start_http_server(PROMETHEUS_PORT)
     tprint(f"Prometheus metrics on :{PROMETHEUS_PORT}/metrics")
-    await MatterBridge(setup_mqtt_client()).run()
+    await MatterBridge().run()
 
 
 if __name__ == "__main__":

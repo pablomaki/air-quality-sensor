@@ -14,10 +14,6 @@ services:
       # falling back to ProductName, then node_<id>. Sensors of the same variant
       # share a ProductName, so name them here to tell them apart.
       - NODE_NAMES=10:air_quality_sensor_001,12:air_quality_sensor_002
-      - BROKER=192.168.0.1                           # MQTT broker, leave empty to disable MQTT
-      - PORT=1883                                    # MQTT broker port
-      - USERNAME=admin                               # MQTT username
-      - PASSWORD=1234                                # MQTT password
       - PROMETHEUS_PORT=8000                         # Prometheus metrics port
     volumes:
       - ../scripts:/app  # Mount Python code to container

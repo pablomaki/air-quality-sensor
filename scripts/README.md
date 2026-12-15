@@ -1,7 +1,7 @@
 # Scripts
 
 Utility scripts for reading the air quality sensor over Matter and forwarding its
-measurements to Prometheus and MQTT.
+measurements to Prometheus.
 
 The sensor is a Matter over Thread device. It has no vendor cloud and no local
 HTTP API, so the only way to read it is to speak Matter to it. A Matter server
@@ -16,7 +16,7 @@ no local API for accessory state, so the data has to come from the device.
 ## Files
 
 - **aqs_matter_client.py**: Subscribes to the sensors' Matter attributes through
-  the Matter server, exposes them as Prometheus metrics and publishes them to MQTT.
+  the Matter server and exposes them as Prometheus metrics.
 - **aqs_matter_commission.py**: Pairs a sensor with the Matter server.
 - **aqs_matter_nodes.py**: Lists the nodes on the Matter server and removes
   unwanted ones.
@@ -48,10 +48,6 @@ sensors on the Matter server.
 A measurement the firmware reports as null - no valid sample - is removed from
 the metrics rather than published as zero, so it reads as absent in Prometheus.
 
-The same values are published to MQTT as `<sensor name>/<measurement>`, matching
-the topic layout the old BLE client used, with `air_quality` published as its
-readable name for [MQTTThing](https://github.com/arachnetech/homebridge-mqttthing).
-
 The VOC and IAQ indices the BLE firmware exposed are not available: the firmware
 folds them into the Air Quality rating and does not publish the raw index over
 Matter. Battery level is likewise not published.
@@ -67,7 +63,6 @@ temperature or humidity too. Only nodes whose Matter ProductName starts with
 
 - **Python 3.9+**
 - **`aiohttp`** - WebSocket client for the Matter server
-- **`paho-mqtt`** - MQTT communication
 - **`prometheus-client`** - Metrics collection and HTTP server
 - A running **Matter server**, see [docker/](../docker/README.md#matter-server)
 
@@ -180,7 +175,7 @@ the helper's error. The usual causes:
 ## Running outside Docker
 
 ```bash
-pip install aiohttp paho-mqtt prometheus-client
+pip install aiohttp prometheus-client
 MATTER_SERVER_URL=ws://localhost:5580/ws PROMETHEUS_PORT=8000 python -u aqs_matter_client.py
 ```
 
@@ -194,14 +189,10 @@ The scripts are configured through environment variables. All of them read
 | `MATTER_SERVER_URL` | `ws://localhost:5580/ws` | Matter server WebSocket API |
 | `NODE_NAMES` | *(empty)* | `<node id>:<name>` pairs, comma separated |
 | `PROMETHEUS_PORT` | `8000` | Port the metrics endpoint listens on |
-| `BROKER` | *(empty)* | MQTT broker address; empty disables MQTT |
-| `PORT` | `1883` | MQTT broker port |
-| `USERNAME` | *(empty)* | MQTT username |
-| `PASSWORD` | *(empty)* | MQTT password |
 
 Without `NODE_NAMES` a sensor is named from its Matter NodeLabel, falling back to
 its ProductName and then to `node_<id>`. Sensors of the same variant share a
-ProductName, so name them to keep their metrics and MQTT topics apart.
+ProductName, so name them to keep their metrics apart.
 
 ## Notes on reporting rate
 

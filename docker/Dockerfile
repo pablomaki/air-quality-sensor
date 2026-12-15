@@ -5,7 +5,7 @@ FROM python:3.12-slim
 WORKDIR /app
 
 # Install dependencies
-RUN pip install --no-cache-dir aiohttp paho-mqtt prometheus-client
+RUN pip install --no-cache-dir aiohttp prometheus-client
 
 # Prometheus metrics endpoint
 EXPOSE 8000

@@ -1,7 +1,7 @@
 # Docker
 
 Deployment for the host that reads the air quality sensors over Matter and
-forwards their measurements to Prometheus and MQTT.
+forwards their measurements to Prometheus.
 
 ## Files
 
@@ -37,14 +37,13 @@ port 8000 told apart by the `sensor` label. Other devices on the Matter server
 are ignored, see
 [Which devices are tracked](../scripts/README.md#which-devices-are-tracked).
 
-It runs with `network_mode: host`, so `localhost` in `MATTER_SERVER_URL` and
-`BROKER` means this host.
+It runs with `network_mode: host`, so `localhost` in `MATTER_SERVER_URL` means
+this host.
 
 ## Usage
 
 Review the environment variables in `docker-compose.yml`, in particular
-`MATTER_SERVER_URL`, `NODE_NAMES` and the MQTT broker settings, then start the
-bridge:
+`MATTER_SERVER_URL` and `NODE_NAMES`, then start the bridge:
 
 ```bash
 docker compose up -d --build
