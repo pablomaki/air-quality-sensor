@@ -105,6 +105,10 @@ Each variant's images land in `bin/<variant>/`:
 | `<variant>-<version>.ota` | Matter OTA image |
 | `<variant>-<version>.json` | Manifest of the OTA image: version, size and checksum |
 
+`bin/` keeps only the newest version of each variant. When committing a new
+build, remove the previous version's `.ota` and `.json`; older images stay in the
+git history.
+
 ### Versions
 
 Matter OTA only offers and accepts an image whose version number is higher than
