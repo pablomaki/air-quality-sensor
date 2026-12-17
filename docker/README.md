@@ -49,6 +49,8 @@ Review the environment variables in `docker-compose.yml`, in particular
 docker compose up -d --build
 ```
 
+Run the same after a `git pull` to deploy changes to the bridge.
+
 Pair the sensors with the Matter server before expecting any metrics; the
 [scripts README](../scripts/README.md) covers that. To check that the bridge
 works, follow its logs:
@@ -66,25 +68,37 @@ curl -s http://localhost:8000/metrics | grep aqs_
 ## Firmware updates
 
 The Matter server doubles as the OTA provider for the ESP32-C6 sensors.
-`aqs_publish_update.sh` does the whole round in one go: it fetches a variant's
-image and manifest from the build machine, checks the manifest against the image,
-uploads the image to the server through the bridge container, and then updates
-the given nodes one at a time:
+`aqs_publish_update.sh` does the whole round in one go: it checks a variant's
+manifest against its image, uploads the image to the server through the bridge
+container, and then updates the given nodes one at a time.
+
+Run it on the build machine, with `DOCKER_HOST` pointing at the host that runs
+the bridge. The image is read locally and only the `docker exec` calls go over
+SSH, so this needs key login to that host as a user in its `docker` group:
 
 ```bash
-./aqs_publish_update.sh paavo@pc:Projects/air-quality-sensor/firmware-esp32c6/bin/aqs_001/aqs_001-1.2.0 10 12
+DOCKER_HOST=ssh://paavop@192.168.0.74 ./aqs_publish_update.sh ../firmware-esp32c6/bin/aqs_001/aqs_001-1.2.1 10 12
 ```
+
+Run on the bridge host itself, it can instead fetch the image with scp, given
+as `user@buildmachine:path/to/aqs_001-1.2.1`, which needs that host's key to be
+authorized on the build machine.
 
 The source is the image path without its extension; the `.ota` and `.json` from
 `firmware-esp32c6/bin/<variant>/` are both needed. A node only counts as updated
 once it reports the new version, which can take a few minutes after the
 transfer, and the script stops at the first node that does not get there, so a
 bad image never reaches the next sensor. `-s MINUTES` waits between nodes, to
-watch one sensor before updating the next. Look up node ids with:
+watch one sensor before updating the next. Look up node ids, and the version
+each sensor runs, with:
 
 ```bash
-docker exec -it aqs_matter_client python aqs_matter_nodes.py list
+DOCKER_HOST=ssh://paavop@192.168.0.74 docker exec aqs_matter_client python aqs_matter_nodes.py list
+DOCKER_HOST=ssh://paavop@192.168.0.74 docker exec aqs_matter_client python aqs_matter_update.py check 10
 ```
+
+Do not restart the Matter server while an update runs: that aborts the transfer,
+and Home Assistant shares the same server.
 
 A transfer over Thread takes around seven minutes per sensor. Publishing without
 node ids just stages the image: the server only offers it to a sensor once an

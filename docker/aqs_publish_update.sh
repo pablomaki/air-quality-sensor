@@ -6,6 +6,8 @@
 # SOURCE is the image path without its extension, local or scp style. The .ota
 # image is checked against the .json manifest next to it and uploaded to the
 # Matter server through the client container, so the server can run on any host.
+# With DOCKER_HOST set to ssh://user@host, it runs on the build machine against
+# the bridge on that host.
 # Each node is then updated in turn, and the next one is only started once the
 # previous one reports the new version, so a bad image stops at the first board.
 
@@ -19,8 +21,8 @@ usage() {
 Usage: ${0##*/} [options] SOURCE [NODE ...]
 
 SOURCE   image without extension, e.g.
-           paavo@pc:Projects/air-quality-sensor/firmware-esp32c6/bin/aqs_001/aqs_001-1.2.0
-           ./aqs_001-1.2.0
+           ../firmware-esp32c6/bin/aqs_001/aqs_001-1.2.1
+           paavo@192.168.0.224:Projects/air-quality-sensor/firmware-esp32c6/bin/aqs_001/aqs_001-1.2.1
          The .ota and .json next to it are both needed.
 NODE     Matter node ids to update, in order. With none, the image is only
          published: the server offers it to a sensor once an update of that
@@ -30,9 +32,12 @@ Options:
   -s MINUTES  wait this long between nodes, to watch one before the next
   -h          this help
 
+Environment:
+  DOCKER_HOST  ssh://user@host of the bridge, to run from the build machine
+
 Examples:
-  ${0##*/} paavo@pc:Projects/air-quality-sensor/firmware-esp32c6/bin/aqs_001/aqs_001-1.2.0 10 12
-  ${0##*/} -s 30 ./aqs_001-1.2.0 10 12
+  DOCKER_HOST=ssh://paavop@192.168.0.74 ${0##*/} ../firmware-esp32c6/bin/aqs_001/aqs_001-1.2.1 10 12
+  ${0##*/} -s 30 ./aqs_001-1.2.1 10 12
 USAGE
 }
 

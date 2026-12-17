@@ -27,7 +27,9 @@ no local API for accessory state, so the data has to come from the device.
   driven by [docker/aqs_publish_update.sh](../docker/aqs_publish_update.sh).
 
 The scripts run in the container defined in [docker/](../docker/); see that
-directory's README for the deployment.
+directory's README for the deployment. The `docker exec` commands below run on
+the host of that container; from another machine, prefix them with
+`DOCKER_HOST=ssh://user@host`.
 
 ## Exported metrics
 
@@ -47,6 +49,12 @@ sensors on the Matter server.
 
 A measurement the firmware reports as null - no valid sample - is removed from
 the metrics rather than published as zero, so it reads as absent in Prometheus.
+Right after a sensor restarts, for example after a firmware update, its
+measurements are absent for a minute or so until the first sample.
+
+`aqs_air_quality` is always 0 (unknown) on variants without a gas sensor
+(SGP40 or BME680), such as aqs_001 (TH-CO2): the Air Quality cluster is part of
+every variant, but only a gas sensor rates it.
 
 The VOC and IAQ indices the BLE firmware exposed are not available: the firmware
 folds them into the Air Quality rating and does not publish the raw index over
