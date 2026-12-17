@@ -1,0 +1,16 @@
+{
+  "modelVersion": {
+    "vid": 65521,
+    "pid": 32769,
+    "softwareVersion": 8,
+    "softwareVersionString": "1.2.1",
+    "cdVersionNumber": 1,
+    "softwareVersionValid": true,
+    "otaUrl": "file:///aqs_001-1.2.1.ota",
+    "otaFileSize": 1708113,
+    "otaChecksum": "Rx7C/J6buxOucE0EOLwkezZ79+LkcCNIKXU4jVphH+8=",
+    "otaChecksumType": 1,
+    "minApplicableSoftwareVersion": 0,
+    "maxApplicableSoftwareVersion": 7
+  }
+}
