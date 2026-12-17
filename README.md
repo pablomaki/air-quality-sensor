@@ -24,7 +24,7 @@ This repository contains the firmware, hardware design, and scripts for an indoo
 
 - **docker/**: Contains Docker configuration files for setting up the Matter sensor reader.
 - **firmware/**: Contains the firmware source code and build files for the air quality sensor on the XIAO nRF52840.
-- **firmware-esp32c6/**: Contains the port of the firmware to the XIAO ESP32-C6, with Matter OTA updates. Its design decisions are in `PLAN.md`; built images are in `bin/<variant>/`.
+- **firmware-esp32c6/**: Contains the port of the firmware to the XIAO ESP32-C6, with Matter OTA updates. See its [README](firmware-esp32c6/README.md).
 - **pcb/**: Contains the design files for the air quality sensor PCB.
 - **enclosure/**: Contains the design files for the air quality sensor enclosure.
 - **scripts/**: Contains utility scripts for reading the air quality sensor over Matter and forwarding the data to Prometheus, used by the docker image.
